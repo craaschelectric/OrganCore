@@ -14,6 +14,7 @@
 #include "KeyboardHandler.h"       // processKeyboards (Tuning keeps the keys live)
 #include "Crescendo.h"             // crescendoAvailable, crescendoProgLevel, crescendoProg*
 #include "ExpressionCalibration.h" // calibratedExprMin/Max, expressionCalibrationSave
+#include "ExpressionHandler.h"    // expressionNeedsCalibration()
 #include "TuningConfig.h"
 #include "PitchManager.h"          // pitchManagerPoll, manual trim, readouts
 #include "TempSensor.h"            // tempSensorPoll, getTempDegC
@@ -117,7 +118,7 @@ static void runCalibrateShoes() {
     uint8_t calSlot[MAX_EXPRESSIONS];
     uint8_t rowCount = 0;
     for (uint8_t i = 0; i < NUM_EXPRESSIONS; i++) {
-        if (exprType[i] == EXPR_ANALOG || exprType[i] == EXPR_CRESCENDO) {
+        if (expressionNeedsCalibration(i)) {   // not a shoe with a curve table (1.16.0)
             calSlot[rowCount] = i;
             rowCount++;
         }
@@ -452,10 +453,10 @@ void pistonMenuRun() {
 
     bool hasAnalogShoe = false;
     for (uint8_t i = 0; i < NUM_EXPRESSIONS; i++) {
-        if (exprType[i] == EXPR_ANALOG || exprType[i] == EXPR_CRESCENDO) hasAnalogShoe = true;
+        if (expressionNeedsCalibration(i)) hasAnalogShoe = true;   // a shoe with a curve table has nothing to calibrate (1.16.0)
     }
     if (hasAnalogShoe)        { itemId[itemCount] = ITEM_CALIBRATE; itemLabel[itemCount] = "Calibrate Shoes"; itemCount++; }
-    if (crescendoAvailable)   { itemId[itemCount] = ITEM_CRESCENDO; itemLabel[itemCount] = "Crescendo";       itemCount++; }
+    if (crescendoAvailable && crescendoShoeAssigned()) { itemId[itemCount] = ITEM_CRESCENDO; itemLabel[itemCount] = "Crescendo";       itemCount++; }
     if (ORGAN_TUNING_PRESENT) { itemId[itemCount] = ITEM_TUNING;    itemLabel[itemCount] = "Tuning";          itemCount++; }
     // A No Storage console keeps no DIAG.LOG, so the screen would only ever say "none".
     if (STORAGE_ENABLED)      { itemId[itemCount] = ITEM_DIAG;      itemLabel[itemCount] = "Diagnostics";     itemCount++; }

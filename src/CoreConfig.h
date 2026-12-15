@@ -11,7 +11,7 @@
 // `version=` in library.properties; both change together on every release.
 // It lives in the library, not the sketch, so the About screen reports the
 // OrganCore that was actually linked into the firmware and cannot drift.
-constexpr const char* ORGANCORE_VERSION = "1.15.0";
+constexpr const char* ORGANCORE_VERSION = "1.16.0";
 
 // ---- Fixed capacities (used for all static array sizing) ----
 // Echo window for the blind overlays (1.14.2). A host that reports every stop change
@@ -26,6 +26,7 @@ constexpr uint8_t  WORDS_PER_CHAIN    = 16;
 constexpr uint16_t MAX_STOPS          = 256;
 constexpr uint8_t  MAX_KEYBOARDS      = 8;
 constexpr uint8_t  MAX_EXPRESSIONS    = 4;
+constexpr uint8_t  EXPR_CURVE_MAX_POINTS = 16;  // most breakpoints one shoe curve table can hold (1.16.0)
 constexpr uint8_t  MAX_ACTIVE_COILS   = 128;
 constexpr uint8_t  MAX_PISTONS        = 128;  // raised from 48 to fit 64 generals + divisionals on a virtual console; == COMBO_PISTON_CAP ceiling. Backward-compatible: only grows RAM arrays, never moves an SD record.
 constexpr uint16_t MAX_REMAPS         = 256;  // cap on the const remapFrom[]/remapTo[] duplicate-button tables

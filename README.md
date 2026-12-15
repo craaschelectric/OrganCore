@@ -113,6 +113,23 @@ No new engine code — it's configuration:
   `onStopMidiReceived` ignores a stop note within `STOP_ECHO_IGNORE_MS` of the overlay's send
   (1.14.2).
 
+## Shoes: calibrated linear, or a curve table
+
+An `EXPR_ANALOG` shoe is scaled linearly between a min and max calibrated on the config screen
+and kept in EEPROM. A shoe whose sensor is not linear can instead have a piecewise-linear curve
+(1.16.0): `exprCurveNumPoints[slot]` readings, 2 to `EXPR_CURVE_MAX_POINTS` (16), in
+`exprCurveRaw[slot][]`, taken at equal steps of shoe travel from fully closed to fully open.
+The output is still 0 to 31. A shoe with a curve is not calibrated, and when no shoe needs
+calibrating the config screen has no calibration entry. With `SHOW_SHOE_BARS` true, the
+expanded run-screen layout (no screen stops) draws a position bar per analog shoe along the
+bottom. The Crescendo programming entry appears only when an `EXPR_CRESCENDO` shoe is assigned.
+
+## Contact lockout
+
+`chainLockoutMs[chain]` (1.16.0) debounces a physical input chain by lockout: the first change in a
+bit is reported at once and the bit is then held for that many milliseconds, so contact bounce is
+ignored and a real press gains no latency. 0 is off. See `CHANGES-1.16.0.md`.
+
 ## Documentation
 
 - **[docs/OPERATING-MODES.md](docs/OPERATING-MODES.md)** — every mode axis in one place:

@@ -45,6 +45,18 @@ extern const uint8_t  chainType[];
 extern const uint8_t  chainDir[];
 extern const uint16_t inputInvertMask[][WORDS_PER_CHAIN];
 
+// Per-chain contact lockout, in milliseconds (1.16.0). 0 = off, and the chain's
+// inputs pass through exactly as scanned. A nonzero value N applies to every
+// bit of a physical input chain: a change in a bit is accepted and reported at
+// once, and then the bit is held at that state for N ms, whatever the contact
+// does meanwhile. When the window ends the bit is read again, so a real change
+// that happened during it is reported then. Contact bounce on make and on
+// break follows the first edge, so a real press or release gains no latency;
+// only a second change within N ms of the first is held back. Typical 5 to 15.
+// Ignored for virtual and output chains. A console with no lockout includes
+// <ScanLockoutDefaults.h>, which defines this array as all zero.
+extern const uint8_t  chainLockoutMs[];
+
 // Per-chain strobe polarity for SHIFTREG chains — the active level of the
 // parallel-load (input) or output-latch (output) pulse. true = active-HIGH
 // (CD4021 parallel-load, CD4094 strobe, 74HC595 latch); false = active-LOW
@@ -154,6 +166,21 @@ extern const uint8_t  exprDeadband[];
 extern const uint8_t  exprAnalogPin[];
 extern const uint16_t exprAnalogMin[];
 extern const uint16_t exprAnalogMax[];
+
+// Piecewise-linear curve for an EXPR_ANALOG shoe whose sensor is not linear
+// (1.16.0). exprCurveNumPoints[slot] is the number of breakpoints, 2 to
+// EXPR_CURVE_MAX_POINTS, or 0 for no curve (the shoe is scaled linearly between
+// its calibrated min and max, as before). exprCurveRaw[slot][0..n-1] are the raw
+// ADC readings at n equally spaced positions of shoe travel, from fully closed
+// to fully open. The firmware interpolates between neighboring readings to get
+// the 0 to 31 value, and the readings may rise or fall from closed to open but
+// must be strictly one or the other. A shoe with a curve is NOT calibrated:
+// the config screen leaves it out, and the closed and open ends are the first
+// and last readings. Slots 0 to NUM_EXPRESSIONS-1 must be present.
+// A console with no curves includes <ExpressionCurveDefaults.h> instead of
+// defining these two and SHOW_SHOE_BARS below.
+extern const uint8_t  exprCurveNumPoints[];
+extern const uint16_t exprCurveRaw[][EXPR_CURVE_MAX_POINTS];
 extern const uint16_t exprDiscreteStart[];
 extern const uint16_t exprDiscreteEnd[];
 
@@ -373,5 +400,12 @@ extern const uint16_t POWER_SHUTDOWN_SYSEX_LEN;
 extern const uint8_t  BACKLIGHT_PIN;
 extern const uint8_t  SCREEN1_BACKLIGHT_SECONDS;
 extern const bool     HIDE_CONFIG_SCREEN;
+
+// Draw a position bar for each EXPR_ANALOG shoe along the bottom of the run
+// screen (1.16.0). Only the expanded run-screen layout (NUM_SCREEN_STOPS == 0)
+// has room for them; the tabbed layout never draws bars. In the expanded layout
+// the bars take the bottom of the screen and the error text moves up to share
+// the crescendo line's row.
+extern const bool     SHOW_SHOE_BARS;
 
 #endif // ORGANCORE_ORGANCONFIG_H

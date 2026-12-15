@@ -20,6 +20,7 @@
 #include "ExpressionCalScreen.h"
 #include "OrganCore.h"
 #include "ExpressionCalibration.h"
+#include "ExpressionHandler.h"   // expressionNeedsCalibration()
 #include "PitchManager.h"       // pitchManagerPoll() - see the pump block below
 #include "OrganPower.h"       // powerPoll() - the power switch works on every screen
 #include "OrganDiag.h"        // diagPoll()
@@ -62,7 +63,7 @@ void expressionCalScreenRun() {
     BUTTON minBtn[MAX_EXPRESSIONS];
     BUTTON maxBtn[MAX_EXPRESSIONS];
     for (uint8_t i = 0; i < NUM_EXPRESSIONS; i++) {
-        if (exprType[i] != EXPR_ANALOG && exprType[i] != EXPR_CRESCENDO) continue;
+        if (!expressionNeedsCalibration(i)) continue;   // discrete shoes and shoes with a curve table (1.16.0) have nothing to calibrate
         int y = rowY0 + i * rowH;
         minBtn[i] = (BUTTON){ "Min", capMinX, y + 4, 54, 30 };
         maxBtn[i] = (BUTTON){ "Max", capMaxX, y + 4, 54, 30 };
@@ -101,7 +102,7 @@ void expressionCalScreenRun() {
 
         // Capture buttons: checked every loop (a tap must never be missed).
         for (uint8_t i = 0; i < NUM_EXPRESSIONS; i++) {
-            if (exprType[i] != EXPR_ANALOG && exprType[i] != EXPR_CRESCENDO) continue;
+            if (!expressionNeedsCalibration(i)) continue;   // discrete shoes and shoes with a curve table (1.16.0) have nothing to calibrate
             if (ui.checkForButtonClicked(minBtn[i])) wMin[i] = (uint16_t)analogRead(exprAnalogPin[i]);
             if (ui.checkForButtonClicked(maxBtn[i])) wMax[i] = (uint16_t)analogRead(exprAnalogPin[i]);
         }
@@ -111,7 +112,7 @@ void expressionCalScreenRun() {
         if (now - lastReadout >= READOUT_MS) {
             lastReadout = now;
             for (uint8_t i = 0; i < NUM_EXPRESSIONS; i++) {
-                if (exprType[i] != EXPR_ANALOG && exprType[i] != EXPR_CRESCENDO) continue;
+                if (!expressionNeedsCalibration(i)) continue;   // discrete shoes and shoes with a curve table (1.16.0) have nothing to calibrate
                 int raw = analogRead(exprAnalogPin[i]);
                 char buf[40];
                 // P = swell shoe, C = crescendo shoe.

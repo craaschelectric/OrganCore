@@ -95,6 +95,10 @@ static bool crescLoadRecord(uint8_t level, uint8_t* buf) {
 // Init
 // ============================================================
 
+bool crescendoShoeAssigned() {
+    return crescSlot != 0xFF;
+}
+
 void crescendoInit() {
     crescendoAvailable = false;
     crescSlot = 0xFF;

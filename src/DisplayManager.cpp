@@ -75,6 +75,7 @@
 #include "Crescendo.h"         // crescendo overlay level + programming screen API
 #include "OrganDiag.h"         // diagLinkLostNotice for the title bar, diagPoll in the menu pump
 #include "ExpressionCalScreen.h"
+#include "ExpressionHandler.h"  // expressionNeedsCalibration(), expressionPosition()
 #include "PistonMenu.h"         // the TOUCH_ENABLED=false (piston-driven) menu and screens
 #include "AboutScreen.h"        // aboutScreenPaint() for the About entry in runConfigScreen()
 #include "TuningConfig.h"
@@ -199,6 +200,22 @@ static int bigCrescY = bigGenY + BIG_GEN_H + 2;                 // 190 / 128
 static int bigErrY   = bigCrescY + BIG_CRESC_H + 2;             // 216 / 154
 static int bigErrH   = 24;                                      // Arial_20_Bold
 
+// Shoe position bars (1.16.0), expanded layout only: one thermometer bar per
+// EXPR_ANALOG shoe, stacked in a strip along the bottom of the run screen. The
+// strip is SHOE_BARS_H tall whatever the shoe count; each bar's height is the
+// strip divided among the shoes. With touch on, the expanded layout's last
+// line (the combination error text) sits where the strip goes, so the error
+// text then shares the crescendo line's row instead -- see errSharesCrescRow.
+static const int SHOE_BARS_H     = 24;
+static const int SHOE_BARS_Y     = SCREEN_H - SHOE_BARS_H;          // 216
+static const int SHOE_BAR_MARGIN = 4;                                // left and right
+static const int SHOE_BAR_GAP    = 2;                                // between bars
+static bool     shoeBarsOn         = false;   // set in displayInit()
+static bool     errSharesCrescRow  = false;   // error text drawn on the crescendo row
+static uint8_t  shoeBarCount       = 0;
+static uint8_t  shoeBarSlot[MAX_EXPRESSIONS]; // which expression slot each bar shows
+static uint8_t  lastPaintedShoePos[MAX_EXPRESSIONS]; // 0xFF = repaint
+
 // Colors (set in displayInit once ui exists).
 static uint16_t COLOR_TAB_ON;
 static uint16_t COLOR_TAB_OFF;
@@ -208,6 +225,7 @@ static uint16_t COLOR_TAB_TEXT_OFF;
 static uint16_t COLOR_STATUS_BG;
 static uint16_t COLOR_STATUS_TEXT;
 static uint16_t COLOR_ERROR_TEXT;
+static uint16_t COLOR_SHOE_BAR_FILL;
 
 // ------------------------------------------------------------
 // Repaint bookkeeping -- the run screen repaints reactively, not every loop,
@@ -381,7 +399,16 @@ static void paintSetIndicator() {
 // the compact layout still right-justifies it into the general line).
 static void paintCrescendoLine() {
     ui.lcdDrawFilledRectangle(0, bigCrescY, SCREEN_W, BIG_CRESC_H, COLOR_STATUS_BG);
-    if (crescendoLevel > 0 || tuttiEngaged) {
+    // When the shoe bars have taken the error line's place, an error shows here
+    // instead of the crescendo text -- a broken combination store matters more
+    // than the blind-crescendo reminder, and the reminder returns when it clears.
+    if (errSharesCrescRow && !combinationAvailable && combinationErrorText != NULL) {
+        ui.lcdSetFont(Arial_20_Bold);
+        ui.lcdSetFontColor(COLOR_ERROR_TEXT);
+        ui.lcdSetCursorXY(SCREEN_W / 2,
+                          bigCrescY + (BIG_CRESC_H - ui.lcdGetFontHeightWithoutDecenders()) / 2);
+        ui.lcdPrintCentered((char*)combinationErrorText);
+    } else if (crescendoLevel > 0 || tuttiEngaged) {
         // Both blind overlays share this line (1.13.0).
         char buf[24];
         if (tuttiEngaged && crescendoLevel > 0) snprintf(buf, sizeof(buf), "TUTTI + CRESC %u", crescendoLevel);
@@ -400,6 +427,11 @@ static void paintCrescendoLine() {
 // Draw the combination error text on its own line (expanded layout only). Blank
 // while the combination store is healthy.
 static void paintErrorLine() {
+    if (errSharesCrescRow) {
+        lastCombinationAvailable = combinationAvailable;
+        paintCrescendoLine();    // owns the shared row
+        return;
+    }
     ui.lcdDrawFilledRectangle(0, bigErrY, SCREEN_W, bigErrH, COLOR_STATUS_BG);
     if (!combinationAvailable && combinationErrorText != NULL) {
         ui.lcdSetFont(Arial_20_Bold);
@@ -499,6 +531,45 @@ static void paintGeneralLine() {
     lastPaintedGeneral[sizeof(lastPaintedGeneral) - 1] = '\0';
 }
 
+// Draw shoe position bar b (0..shoeBarCount-1): a thin outlined thermometer that
+// fills left to right with the shoe's 0-31 position. Only the two rectangles
+// that change are drawn, so a moving shoe costs two small fills, not a repaint.
+static void paintShoeBar(uint8_t b) {
+    uint8_t slot = shoeBarSlot[b];
+    uint8_t pos  = expressionPosition(slot);
+    if (pos > 31) pos = 31;
+
+    int barH = (SHOE_BARS_H - (shoeBarCount - 1) * SHOE_BAR_GAP) / shoeBarCount;
+    int x = SHOE_BAR_MARGIN;
+    int y = SHOE_BARS_Y + b * (barH + SHOE_BAR_GAP);
+    int w = SCREEN_W - 2 * SHOE_BAR_MARGIN;
+
+    // Inside the 1-pixel frame.
+    int innerX = x + 1, innerY = y + 1, innerW = w - 2, innerH = barH - 2;
+    int fillW = (pos * innerW) / 31;
+
+    if (lastPaintedShoePos[b] == 0xFF) {
+        ui.lcdDrawRectangle(x, y, w, barH, COLOR_TAB_FRAME);   // frame only on a full repaint
+    }
+    if (fillW > 0) {
+        ui.lcdDrawFilledRectangle(innerX, innerY, fillW, innerH, COLOR_SHOE_BAR_FILL);
+    }
+    if (fillW < innerW) {
+        ui.lcdDrawFilledRectangle(innerX + fillW, innerY, innerW - fillW, innerH, COLOR_STATUS_BG);
+    }
+    lastPaintedShoePos[b] = pos;
+}
+
+// Repaint just the bars whose shoe moved since they were last drawn.
+static void repaintChangedShoeBars() {
+    if (!shoeBarsOn) return;
+    for (uint8_t b = 0; b < shoeBarCount; b++) {
+        uint8_t pos = expressionPosition(shoeBarSlot[b]);
+        if (pos > 31) pos = 31;
+        if (pos != lastPaintedShoePos[b]) paintShoeBar(b);
+    }
+}
+
 // Draw one expanded-layout memory button: same size, colors and frame as an LCD
 // stop tab, with a label big enough to match.
 static void paintBigMemButton(int x, const char* label) {
@@ -538,6 +609,12 @@ static void paintRunScreenFull() {
         paintSetIndicator();
         paintCrescendoLine();
         paintErrorLine();
+        if (shoeBarsOn) {
+            for (uint8_t b = 0; b < shoeBarCount; b++) {
+                lastPaintedShoePos[b] = 0xFF;      // forces the frame to be drawn too
+                paintShoeBar(b);
+            }
+        }
         runScreenNeedsFullPaint = false;
         return;
     }
@@ -657,13 +734,28 @@ static void runConfigScreen() {
         int   row = 0;
         auto  rowY = [&](int n) { return ui.displaySpaceTopY + 6 + btnH / 2 + n * (btnH + 6); };
 
-        BUTTON calBtn   = { "Expression Calibration",
-                            ui.displaySpaceCenterX, rowY(row++), 260, btnH };
-        ui.drawButton(calBtn);
+        // The calibration entry appears only if some shoe needs calibrating. A
+        // shoe with a curve table (1.16.0) is not calibrated, so a console whose
+        // every shoe has one gets no row, and the entries below it move up.
+        bool anyShoeNeedsCal = false;
+        for (uint8_t s = 0; s < NUM_EXPRESSIONS; s++) {
+            if (expressionNeedsCalibration(s)) anyShoeNeedsCal = true;
+        }
+        BUTTON calBtn   = { "Expression Calibration", 0, 0, 0, 0 };
+        if (anyShoeNeedsCal) {
+            calBtn = BUTTON{ "Expression Calibration",
+                             ui.displaySpaceCenterX, rowY(row++), 260, btnH };
+            ui.drawButton(calBtn);
+        }
 
-        BUTTON crescBtn = { "Crescendo Program",
-                            ui.displaySpaceCenterX, rowY(row++), 260, btnH };
-        ui.drawButton(crescBtn);
+        // No crescendo shoe assigned means there is nothing to program: no row.
+        const bool showCrescBtn = crescendoShoeAssigned();
+        BUTTON crescBtn = { "Crescendo Program", 0, 0, 0, 0 };
+        if (showCrescBtn) {
+            crescBtn = BUTTON{ "Crescendo Program",
+                               ui.displaySpaceCenterX, rowY(row++), 260, btnH };
+            ui.drawButton(crescBtn);
+        }
 
         // The tuning entry is instrument config, not a build option: a console
         // with no pipes simply doesn't get the row, and the entries below it
@@ -701,11 +793,11 @@ static void runConfigScreen() {
             tempSensorPoll();           // keep the temperature reading live
             pitchManagerPoll();         // nudge note-offs and retry timeouts
 
-            if (ui.checkForButtonClicked(calBtn)) {
+            if (anyShoeNeedsCal && ui.checkForButtonClicked(calBtn)) {
                 expressionCalScreenRun();   // blocking; returns here on Save/Cancel
                 break;                       // redraw this menu
             }
-            if (ui.checkForButtonClicked(crescBtn)) {
+            if (showCrescBtn && ui.checkForButtonClicked(crescBtn)) {
                 // Hand off to the NON-blocking crescendo screen: set the state and
                 // return so the main loop resumes scanning (drawstops/tabs live).
                 currentScreen = SCREEN_CRESCENDO;
@@ -809,6 +901,7 @@ void displayInit() {
     COLOR_STATUS_BG    = LCD_BLACK;
     COLOR_STATUS_TEXT  = LCD_WHITE;
     COLOR_ERROR_TEXT   = LCD_YELLOW;
+    COLOR_SHOE_BAR_FILL = ui.lcdMakeColor(8, 56, 8);   // bright green, brighter than a lit tab
 
     // Choose the tabs. With touch on, the first MAX_TABS screen stops, as
     // always. In piston-driven mode, skip any STOP_SCREEN stop -- it exists only
@@ -839,6 +932,24 @@ void displayInit() {
         bigCrescY = bigGenY + BIG_GEN_H + 2;
         bigErrY   = bigCrescY + BIG_CRESC_H + 2;
         pistonMenuInit();    // looks up SET / GC / Next / Prev / Mem+ / Mem- once
+    }
+
+    // Shoe position bars (1.16.0): the expanded layout only, and only when the
+    // console asks for them and has an analog shoe to show.
+    shoeBarCount = 0;
+    for (uint8_t s = 0; s < NUM_EXPRESSIONS; s++) {
+        if (exprType[s] == EXPR_ANALOG) {
+            shoeBarSlot[shoeBarCount] = s;
+            lastPaintedShoePos[shoeBarCount] = 0xFF;
+            shoeBarCount++;
+        }
+    }
+    shoeBarsOn = SHOW_SHOE_BARS && expandedLayout && shoeBarCount > 0;
+    errSharesCrescRow = false;
+    if (shoeBarsOn && bigErrY + bigErrH > SHOE_BARS_Y) {
+        // The error line would sit under the bars: put it on the crescendo row.
+        errSharesCrescRow = true;
+        bigErrY = bigCrescY;
     }
 
     for (uint16_t i = 0; i < MAX_STOPS; i++) {
@@ -926,6 +1037,7 @@ void displayUpdate() {
         if (combinationAvailable != lastCombinationAvailable) {
             paintErrorLine();
         }
+        repaintChangedShoeBars();
         return;   // no tabs in this layout
     }
 

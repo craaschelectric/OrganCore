@@ -43,6 +43,11 @@ extern uint8_t crescendoProgLevel;    // level currently shown on the programmin
 // if absent). Call after combinationInit() (SD is mounted there).
 void crescendoInit();
 
+// True when an EXPR_CRESCENDO shoe is configured (the crescendo shoe slot is not
+// 0xFF, "none"). With no shoe the crescendo can never play, so the config menus
+// leave the crescendo programming entry out (1.16.0). Valid after crescendoInit().
+bool crescendoShoeAssigned();
+
 // ---- Operation (blind overlays: crescendo + tutti) ----
 // Emit the effective state  base OR crescendo level OR tutti  to the engine,
 // sending only changes, while either overlay is engaged. The shoe is read only
