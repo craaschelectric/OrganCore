@@ -140,6 +140,10 @@ in a row, so contact bounce is ignored and a real press is reported (N - 1) scan
 
 ## Changelog
 
+- **1.17.1** — Fix: when `chainBitsUsed` is not a multiple of 16, the inversion mask turned the
+  bits of the last word that were never clocked in into ones, so they read as pressed. Those
+  bits are now cleared. A 129-bit chain showed this as phantom inputs from bit 129 to 143.
+
 - **1.17.0** — The 1.16.0 contact lockout is replaced by a per-chain scan debounce,
   `chainDebounceScans[chain]`: a bit changes only after reading the new state that many scans
   in a row. `ScanLockoutDefaults.h` becomes `ScanDebounceDefaults.h`. See `CHANGES-1.17.0.md`.

@@ -297,6 +297,14 @@ void scanAllChains() {
         for (uint8_t w = 0; w < words; w++) {
             inputBuffer[c][w] ^= inputInvertMask[c][w];
         }
+        // The last word is only partly read when chainBitsUsed is not a multiple
+        // of 16 (129 bits is nine words, with 15 bits never clocked in). The
+        // inversion above would turn those unread zeros into ones, so clear every
+        // bit at or past chainBitsUsed.
+        uint8_t bitsInLastWord = chainBitsUsed[c] % 16;
+        if (bitsInLastWord != 0) {
+            inputBuffer[c][words - 1] &= (uint16_t)((1u << bitsInLastWord) - 1u);
+        }
     }
 
     // Scan debounce (1.17.0), after inversion so it works on the real
