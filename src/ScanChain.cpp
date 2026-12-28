@@ -14,13 +14,12 @@ uint16_t inputBufferPrev[MAX_CHAINS][WORDS_PER_CHAIN];
 uint16_t outputBuffer[MAX_CHAINS][WORDS_PER_CHAIN];
 uint16_t outputBufferPrev[MAX_CHAINS][WORDS_PER_CHAIN];
 
-// Contact lockout state (1.16.0), used only by chains with chainLockoutMs > 0.
-// lockoutAccepted is the state last reported for each bit. A bit whose
-// lockoutActive flag is set is held at that state until lockoutUntilMs.
-static uint16_t lockoutAccepted[MAX_CHAINS][WORDS_PER_CHAIN];
-static uint32_t lockoutUntilMs[MAX_CHAINS][BITS_PER_CHAIN];
-static bool     lockoutActive[MAX_CHAINS][BITS_PER_CHAIN];
-static bool     lockoutPrimed[MAX_CHAINS];   // false until the first scan has seeded lockoutAccepted
+// Scan debounce state (1.17.0), used only by chains with chainDebounceScans > 1.
+// debounceAccepted is the state last reported for each bit. debounceCount is how
+// many scans in a row a bit has read differently from that state.
+static uint16_t debounceAccepted[MAX_CHAINS][WORDS_PER_CHAIN];
+static uint8_t  debounceCount[MAX_CHAINS][BITS_PER_CHAIN];
+static bool     debouncePrimed[MAX_CHAINS];   // false until the first scan has seeded debounceAccepted
 
 // Serial-SAM transport (attached by the sketch; null = no serial-SAM chain)
 static HardwareSerial* samPort = nullptr;
@@ -50,10 +49,9 @@ void scanInit() {
     memset(inputBufferPrev, 0, sizeof(inputBufferPrev));
     memset(outputBuffer, 0, sizeof(outputBuffer));
     memset(outputBufferPrev, 0xFF, sizeof(outputBufferPrev));
-    memset(lockoutAccepted, 0, sizeof(lockoutAccepted));
-    memset(lockoutUntilMs, 0, sizeof(lockoutUntilMs));
-    memset(lockoutActive, 0, sizeof(lockoutActive));
-    memset(lockoutPrimed, 0, sizeof(lockoutPrimed));
+    memset(debounceAccepted, 0, sizeof(debounceAccepted));
+    memset(debounceCount, 0, sizeof(debounceCount));
+    memset(debouncePrimed, 0, sizeof(debouncePrimed));
 
     for (uint8_t c = 0; c < NUM_CHAINS; c++) {
         // Skip virtual chains — no hardware to configure
@@ -301,22 +299,21 @@ void scanAllChains() {
         }
     }
 
-    // Contact lockout (1.16.0), after inversion so it works on the real
-    // pressed/released state. For each chain with chainLockoutMs > 0: a bit that
-    // is inside its lockout window is forced back to the state last reported; a
-    // bit outside it that differs from the state last reported is accepted, and
-    // starts a window of chainLockoutMs. The first edge is therefore reported
-    // with no delay, and bounce after it is ignored.
-    uint32_t nowMs = millis();
+    // Scan debounce (1.17.0), after inversion so it works on the real
+    // pressed/released state. For each chain with chainDebounceScans > 1, a bit
+    // changes in the reported buffer only after it has read the new state in
+    // that many scans in a row. Any scan that reads the old state again starts
+    // the count over, which is what rejects contact bounce. A bit that agrees
+    // with the reported state costs one comparison and passes straight through.
     for (uint8_t c = 0; c < NUM_CHAINS; c++) {
-        if (chainLockoutMs[c] == 0) continue;
+        if (chainDebounceScans[c] <= 1) continue;
         if (chainDir[c] != CHAIN_DIR_INPUT) continue;
         if (chainType[c] == CHAIN_TYPE_VIRTUAL) continue;
 
-        if (!lockoutPrimed[c]) {
-            // First scan: whatever is there is the starting state; nothing is locked.
-            memcpy(lockoutAccepted[c], inputBuffer[c], sizeof(lockoutAccepted[c]));
-            lockoutPrimed[c] = true;
+        if (!debouncePrimed[c]) {
+            // First scan: whatever is there is the starting state; nothing is pending.
+            memcpy(debounceAccepted[c], inputBuffer[c], sizeof(debounceAccepted[c]));
+            debouncePrimed[c] = true;
             continue;
         }
 
@@ -324,24 +321,24 @@ void scanAllChains() {
             uint8_t  wordIndex = bitIndex / 16;
             uint16_t bitMask   = (uint16_t)(1u << (bitIndex % 16));
             bool rawState      = (inputBuffer[c][wordIndex] & bitMask) != 0;
-            bool acceptedState = (lockoutAccepted[c][wordIndex] & bitMask) != 0;
+            bool acceptedState = (debounceAccepted[c][wordIndex] & bitMask) != 0;
 
-            if (lockoutActive[c][bitIndex]) {
-                if ((int32_t)(nowMs - lockoutUntilMs[c][bitIndex]) < 0) {
-                    // Still locked: report the accepted state, whatever the contact says.
-                    if (acceptedState) inputBuffer[c][wordIndex] |= bitMask;
-                    else               inputBuffer[c][wordIndex] &= ~bitMask;
-                    continue;
+            if (rawState == acceptedState) {
+                debounceCount[c][bitIndex] = 0;
+            } else {
+                debounceCount[c][bitIndex]++;
+                if (debounceCount[c][bitIndex] >= chainDebounceScans[c]) {
+                    // Read the new state often enough in a row: accept it.
+                    if (rawState) debounceAccepted[c][wordIndex] |= bitMask;
+                    else          debounceAccepted[c][wordIndex] &= ~bitMask;
+                    debounceCount[c][bitIndex] = 0;
+                    acceptedState = rawState;
                 }
-                lockoutActive[c][bitIndex] = false;   // window over: the raw reading counts again
             }
 
-            if (rawState != acceptedState) {
-                if (rawState) lockoutAccepted[c][wordIndex] |= bitMask;
-                else          lockoutAccepted[c][wordIndex] &= ~bitMask;
-                lockoutActive[c][bitIndex]  = true;
-                lockoutUntilMs[c][bitIndex] = nowMs + chainLockoutMs[c];
-            }
+            // Report the accepted state, whatever the contact read this scan.
+            if (acceptedState) inputBuffer[c][wordIndex] |= bitMask;
+            else               inputBuffer[c][wordIndex] &= ~bitMask;
         }
     }
 

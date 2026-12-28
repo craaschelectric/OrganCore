@@ -11,7 +11,7 @@
 // `version=` in library.properties; both change together on every release.
 // It lives in the library, not the sketch, so the About screen reports the
 // OrganCore that was actually linked into the firmware and cannot drift.
-constexpr const char* ORGANCORE_VERSION = "1.16.0";
+constexpr const char* ORGANCORE_VERSION = "1.17.0";
 
 // ---- Fixed capacities (used for all static array sizing) ----
 // Echo window for the blind overlays (1.14.2). A host that reports every stop change

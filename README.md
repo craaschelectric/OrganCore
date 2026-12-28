@@ -124,11 +124,12 @@ calibrating the config screen has no calibration entry. With `SHOW_SHOE_BARS` tr
 expanded run-screen layout (no screen stops) draws a position bar per analog shoe along the
 bottom. The Crescendo programming entry appears only when an `EXPR_CRESCENDO` shoe is assigned.
 
-## Contact lockout
+## Scan debounce
 
-`chainLockoutMs[chain]` (1.16.0) debounces a physical input chain by lockout: the first change in a
-bit is reported at once and the bit is then held for that many milliseconds, so contact bounce is
-ignored and a real press gains no latency. 0 is off. See `CHANGES-1.16.0.md`.
+`chainDebounceScans[chain]` (1.17.0, replacing the 1.16.0 lockout) debounces a physical input
+chain by consecutive scans: a bit changes only after it has read the new state that many scans
+in a row, so contact bounce is ignored and a real press is reported (N - 1) scan periods late.
+0 or 1 is off. See `CHANGES-1.17.0.md`.
 
 ## Documentation
 
@@ -138,6 +139,10 @@ ignored and a real press gains no latency. 0 is off. See `CHANGES-1.16.0.md`.
   which switch is compile-time and which is runtime. Read this before adding a console.
 
 ## Changelog
+
+- **1.17.0** — The 1.16.0 contact lockout is replaced by a per-chain scan debounce,
+  `chainDebounceScans[chain]`: a bit changes only after reading the new state that many scans
+  in a row. `ScanLockoutDefaults.h` becomes `ScanDebounceDefaults.h`. See `CHANGES-1.17.0.md`.
 
 - **1.7.0** — Two fixes, both "instrument facts don't belong in the library" in the same
   spirit as 1.6.0.

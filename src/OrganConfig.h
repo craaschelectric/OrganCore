@@ -45,17 +45,18 @@ extern const uint8_t  chainType[];
 extern const uint8_t  chainDir[];
 extern const uint16_t inputInvertMask[][WORDS_PER_CHAIN];
 
-// Per-chain contact lockout, in milliseconds (1.16.0). 0 = off, and the chain's
-// inputs pass through exactly as scanned. A nonzero value N applies to every
-// bit of a physical input chain: a change in a bit is accepted and reported at
-// once, and then the bit is held at that state for N ms, whatever the contact
-// does meanwhile. When the window ends the bit is read again, so a real change
-// that happened during it is reported then. Contact bounce on make and on
-// break follows the first edge, so a real press or release gains no latency;
-// only a second change within N ms of the first is held back. Typical 5 to 15.
-// Ignored for virtual and output chains. A console with no lockout includes
-// <ScanLockoutDefaults.h>, which defines this array as all zero.
-extern const uint8_t  chainLockoutMs[];
+// Per-chain scan debounce (1.17.0), in scans. 0 or 1 = off, and the chain's
+// inputs pass through exactly as scanned. A value N of 2 or more applies to every
+// bit of a physical input chain: a bit changes in the reported inputs only after
+// it has read the new state in N scans in a row, and a scan that reads the old
+// state again starts the count over. A real press or release is therefore
+// reported (N - 1) scan periods late, and contact bounce shorter than that is
+// ignored. The delay is in scans, so it shrinks when the scanners get faster:
+// pick N for the scan period of the console (about 1.6 ms with 4 us bit time
+// and 128-bit chains, about 6 ms with 192 bits at 10 us). Maximum 255. Ignored
+// for virtual and output chains. A console with no debounce includes
+// <ScanDebounceDefaults.h>, which defines this array as all zero.
+extern const uint8_t  chainDebounceScans[];
 
 // Per-chain strobe polarity for SHIFTREG chains — the active level of the
 // parallel-load (input) or output-latch (output) pulse. true = active-HIGH
